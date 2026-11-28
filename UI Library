@@ -1,16 +1,3 @@
--- FIX: latar maskot (base64, transparan 35%, pojok kanan), Dashboard baru (kartu kaca + telinga kucing + rank dial), FPS Boost v5, tab Chatting terpisah.
--- SPHINX UI 1.0.1
---  [ + ] 12 fitur baru di Settings: Anti-AFK, Auto rejoin, Server hop, Streamer mode, Copy config (General); Animation speed + style (Appearance);
---        Graphics quality, Unfocused FPS limit, Mute game, Fullbright, Field of view (Performance).
---  [ + ] FPS Boost (Settings > Performance): dunia jadi abu-abu polos tanpa tekstur/efek, level Light / Medium / Ultra, karakter tetap berwarna.
---  [ = ] Animasi diperhalus: buka/tutup UI (tirai pudar + pill ikut menekan), ganti halaman, toggle, tombol, slider, dropdown, accordion + kecepatan & gaya bisa diatur.
--- v1.3.5.0 (edit): SPHINX:KeySystem didesain ulang (window kecil 560x308: kiri form key + quick tips + support, kanan gambar anime, kartu Games/Game/Executor, tombol Exit; tanpa provider). Logo N + SPHINX dan gambar anime = base64 di PALING BAWAH file (SPHINX.KeyAssets).
--- v1.3.4.0 (edit): SPHINX:KeySystem({...}) = window key system gaya SPHINX (lihat komentar di atasnya). Sebelumnya v1.3.3.0:
--- v1.3.3.0 (edit): lebar window minimum 600 supaya 2 kolom tidak kesempitan, ikon jadi 144, tema berpindah mulus, bubble nilai di slider.
--- v1.3.2.0 (edit): ikon vektor buatan sendiri tanpa asset id (144 ikon dari Frame), badge ikon di sidebar, pil melar antar tab, toast dengan tombol aksi + tumpukan menutup mulus.
--- v1.3.1.2: palet kartu/isi window digelapkan, pill lebih gelap + semburat aksen, kartu dashboard bergradien tipis.
--- v1.3.1.1: pill launcher diganti desain baru (kapsul abu gelap + sheen putih tipis di atas, badge logo N, equalizer, FPS).
--- v1.3.1.0: halaman Settings baru (6 sub-tab: General, Appearance, Performance, Notifications, Account, About) + FPS Overlay (pill stats, bingkai base64) + opsi toast.
 local SPHINX = {Version = "1.0.1"}
 local Players, TweenService, UIS, RunService = game:GetService("Players"), game:GetService("TweenService"), game:GetService("UserInputService"), game:GetService("RunService")
 local Http, TextService, GuiService, Lighting = game:GetService("HttpService"), game:GetService("TextService"), game:GetService("GuiService"), game:GetService("Lighting")
@@ -21,8 +8,7 @@ pcall(function()
     if makefolder then for _, p in ipairs({CFG, CFGS}) do if not isfolder(p) then makefolder(p) end end end
 end)
 
--- LOGO: isi C.Logo = "rbxassetid://..." / id angka, atau C.LogoUrl = link PNG (diunduh sekali ke folder SPHINX_HUB).
--- Kalau dua-duanya kosong, logo dibuat dari teks (huruf besar bergradien + nama) supaya tetap mirip.
+
 local function fetchImage(url, fname)
     if not (isfile and getcustomasset and writefile) then return "" end
     local p = CFG .. "/" .. fname
@@ -1614,23 +1600,19 @@ function SPHINX:CreateWindow(C)
     end
     paintWin()
     themeFns[#themeFns + 1] = paintWin
-    -- ILUSTRASI LATAR: maskot SPHINX (base64, latar putih sudah dihapus) di pojok kanan bawah window, transparan 35%.
-    -- Bisa dimatikan / diatur di Settings > Appearance > Background art. Dibuat PERTAMA supaya selalu di belakang sidebar & konten.
-    -- (disimpan di Window.Art, bukan local baru: jatah 200 variabel lokal CreateWindow sudah mepet)
+    -- ILUSTRASI LATAR: maskot SPHINX (base64, latar putih sudah dihapus) di pojok kanan bawah window. Tanpa pengaturan: selalu tampil, transparansi tetap.
+    -- Dibuat PERTAMA supaya selalu di belakang sidebar & konten. Ganti ART_T (0 = penuh, 1 = hilang) kalau mau lebih jelas / lebih samar.
     do
-        local A = {on = F.UIArt ~= false, ready = false}
-        Window.Art = A
-        A.img = new("ImageLabel", {Name = "Mascot", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4, 1, 0), Size = UDim2.fromScale(0.5, 0.94), BackgroundTransparency = 1, BorderSizePixel = 0,
-            ImageTransparency = math.clamp((tonumber(F.UIArtT) or 35) / 100, 0, 1), ScaleType = Enum.ScaleType.Fit, Visible = false}, win)
-        new("UIAspectRatioConstraint", {AspectRatio = tonumber(SPHINX.ArtRatio) or 0.725}, A.img)
-        function A.refresh() A.img.Visible = A.on and A.ready end
+        local ART_T = 0.9
+        local img = new("ImageLabel", {Name = "Mascot", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4, 1, 0), Size = UDim2.fromScale(0.5, 0.94), BackgroundTransparency = 1, BorderSizePixel = 0,
+            ImageTransparency = ART_T, ScaleType = Enum.ScaleType.Fit, Visible = false}, win)
+        new("UIAspectRatioConstraint", {AspectRatio = tonumber(SPHINX.ArtRatio) or 0.725}, img)
         task.spawn(function() -- dimuat di belakang layar; executor tanpa file API = tanpa gambar (UI tetap jalan)
             local B = tostring(SPHINX.ArtB64 or "")
             if B == "" or not (isfile and getcustomasset and writefile) then return end
             local asset = loadB64(B, "art")
-            if asset == "" or not A.img.Parent then return end
-            A.img.Image, A.ready = asset, true
-            A.refresh()
+            if asset == "" or not img.Parent then return end
+            img.Image, img.Visible = asset, true
         end)
     end
     -- garis diagonal pojok kanan atas dimatikan (di video window polos); isi {{150, 2, 0.15, 118, 30}, {84, 1, 0.45, 84, 56}} untuk menyalakan lagi
@@ -5196,12 +5178,6 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
                 blurSize = v
                 if blurOn and isOpen and blurFx and blurFx.Parent then blurFx.Size = v end
             end})
-
-        local a5 = ap:Accordion({Title = "Background art", Icon = "star", Column = 1})
-        a5:Toggle({Title = "Mascot art", Desc = "SPHINX illustration in the bottom-right corner", Flag = "UIArt", Default = true,
-            Callback = function(v) Window.Art.on = v and true or false Window.Art.refresh() end})
-        a5:Slider({Title = "Art transparency", Flag = "UIArtT", Min = 0, Max = 90, Step = 5, Suffix = "%", Default = 35,
-            Callback = function(v) Window.Art.img.ImageTransparency = v / 100 end})
 
         local a4 = ap:Accordion({Title = "Motion", Icon = "activity", Column = 2})
         a4:Toggle({Title = "Reduce animation", Desc = "Instant changes, lightest on weak devices", Flag = "UINoAnim", Default = NOANIM,
