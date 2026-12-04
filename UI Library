@@ -1,4 +1,5 @@
-local SPHINX = {Version = "1.0.1"}
+local SPHINX = {Version = "1.0.2"}
+-- v1.0.2: tampilan window mengikuti video referensi (header + chip game/ping/executor + tombol window, sidebar datar, tombol ‹ + kolom Search, kartu 12px, toggle 42x22, dropdown popup, toast kanan atas). API komponen tidak berubah; SPHINX.DropStyle = "drawer" mengembalikan dropdown panel geser lama.
 local Players, TweenService, UIS, RunService = game:GetService("Players"), game:GetService("TweenService"), game:GetService("UserInputService"), game:GetService("RunService")
 local Http, TextService, GuiService, Lighting = game:GetService("HttpService"), game:GetService("TextService"), game:GetService("GuiService"), game:GetService("Lighting")
 
@@ -771,10 +772,138 @@ local function makeDrawer(host, rad)
     return D
 end
 
+-- v1.0.2 POPUP DROPDOWN (gaya video): daftar muncul tepat di bawah kolom pilihan (boleh keluar dari window), bukan panel geser.
+-- API sama dengan makeDrawer: D.open(spec) / D.close(); spec.anchor = kolom pilihan yang jadi patokan posisi.
+local function makePopup(host, rad)
+    local D, spec, rows, tok = {}, nil, {}, 0
+    local scr = host:FindFirstAncestorOfClass("ScreenGui")
+    local rootF = scr and scr:FindFirstChild("Root")
+    local uiSc = rootF and rootF:FindFirstChildOfClass("UIScale")
+    local ov = new("TextButton", {Name = "DropPopup", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 500, BorderSizePixel = 0}, rootF or host)
+    local body = new("Frame", {Name = "Body", Size = UDim2.fromOffset(160, 8), BackgroundColor3 = Color3.fromRGB(10, 10, 13), BackgroundTransparency = 0.04, BorderSizePixel = 0, ClipsDescendants = true, Active = true}, ov)
+    corner(body, 12)
+    stroke(body, WHITE, 1, 0.86)
+    local sbox, box = inputBox(body, {placeholder = "Search...", wrap = {Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 0, 30), BackgroundColor3 = T.field}})
+    box.Position, box.Size = UDim2.fromOffset(32, 0), UDim2.new(1, -42, 1, 0)
+    mkIcon(sbox, "search", 12, T.dim, {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0)})
+    local list = new("ScrollingFrame", {Position = UDim2.fromOffset(6, 6), Size = UDim2.new(1, -12, 1, -12), BackgroundTransparency = 1, BorderSizePixel = 0,
+        ScrollBarThickness = 2, ScrollBarImageTransparency = 0.35, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y}, body)
+    skin(list, "ScrollBarImageColor3", "accent")
+    new("UIListLayout", {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder}, list)
+    new("UIPadding", {PaddingRight = UDim.new(0, 3)}, list)
+    local empty = text(list, {Text = "No results", Size = UDim2.new(1, 0, 0, 30), TextXAlignment = XC, W = 2, TextSize = 11, TextColor3 = T.faint, Visible = false, LayoutOrder = 999999})
+    local TXT = Color3.fromRGB(226, 228, 236)
+
+    local function repaint()
+        for _, r in ipairs(rows) do r.paint() end
+    end
+    function D.close()
+        if not ov.Visible then return end
+        spec = nil
+        tok = tok + 1
+        local my = tok
+        play(body, {Size = UDim2.fromOffset(body.Size.X.Offset, 8), BackgroundTransparency = 1}, 0.16, QUINT, Enum.EasingDirection.In)
+        task.delay(NOANIM and 0 or aT(0.18), function() if tok == my then ov.Visible = false end end)
+    end
+    function D.open(sp)
+        spec = sp
+        tok = tok + 1
+        box.Text = ""
+        list.CanvasPosition = Vector2.new(0, 0)
+        for _, r in ipairs(rows) do r.btn:Destroy() end
+        rows = {}
+        local n = #sp.options
+        local hasSearch = n > 7
+        sbox.Visible = hasSearch
+        list.Position = UDim2.fromOffset(6, hasSearch and 42 or 6)
+        list.Size = UDim2.new(1, -12, 1, hasSearch and -48 or -12)
+        empty.Text = "No options"
+        empty.Visible = (n == 0)
+        for i, nm in ipairs(sp.options) do
+            local name = tostring(nm)
+            local b = new("TextButton", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = T.hover, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0, LayoutOrder = i}, list)
+            corner(b, 10)
+            local tx, cbox, cst, mark, markIc = 14, nil, nil, nil, nil
+            if sp.multi then
+                cbox = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(16, 16), BackgroundColor3 = T.off, BorderSizePixel = 0}, b)
+                corner(cbox, 5)
+                cst = stroke(cbox, T.swLn, 1, 0)
+                markIc = mkIcon(cbox, "check", 11, WHITE, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Visible = false})
+                mark = markIc.inst
+                tx = 34
+            end
+            local sc = sp.swatch and sp.swatch(name)
+            if sc then
+                local dot = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, tx, 0.5, 0), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = sc, BorderSizePixel = 0}, b)
+                corner(dot, "full")
+                tx = tx + 20
+            end
+            local lb = text(b, {Text = name, Position = UDim2.fromOffset(tx, 0), Size = UDim2.new(1, -(tx + 8), 1, 0), W = 3, TextSize = 12, TextColor3 = TXT})
+            local r = {btn = b, name = name}
+            function r.paint()
+                local on = sp.isSel(name)
+                play(b, {BackgroundColor3 = T.hover, BackgroundTransparency = on and 0 or 1}, 0.12)
+                lb.TextColor3 = on and T.accentL or TXT
+                if sp.multi then
+                    play(cbox, {BackgroundColor3 = on and T.accent or T.off}, 0.12)
+                    cst.Color = on and T.accent or T.swLn
+                    mark.Visible = on and true or false
+                    markIc.tint(onAcc(), 0)
+                end
+            end
+            b.MouseEnter:Connect(function()
+                if not sp.isSel(name) then play(b, {BackgroundColor3 = T.hover, BackgroundTransparency = 0.55}, 0.12) end
+            end)
+            b.MouseLeave:Connect(r.paint)
+            b.MouseButton1Click:Connect(function()
+                sp.pick(name)
+                repaint()
+                if not sp.multi then D.close() end
+            end)
+            rows[i] = r
+        end
+        repaint()
+        -- posisi: tepat di bawah kolom pilihan, rata kanan; kalau tidak muat di bawah, naik ke atas
+        local s = uiSc and uiSc.Scale or 1
+        local rp = rootF and rootF.AbsolutePosition or Vector2.new(0, 0)
+        local vw = rootF and (rootF.AbsoluteSize.X / s) or 800
+        local vh = rootF and (rootF.AbsoluteSize.Y / s) or 600
+        local shown = math.min(math.max(n, 1), 6)
+        local h = shown * 34 + (shown - 1) * 2 + 12 + (hasSearch and 36 or 0)
+        local anc = sp.anchor
+        local ax, ay, aw, ah = vw / 2 - 80, vh / 2, 160, 0
+        if anc and anc.Parent then
+            local ap, asz = anc.AbsolutePosition, anc.AbsoluteSize
+            ax, ay, aw, ah = (ap.X - rp.X) / s, (ap.Y - rp.Y) / s, asz.X / s, asz.Y / s
+        end
+        local w = math.clamp(math.max(aw, 150), 150, 260)
+        local x = math.clamp(ax + aw - w, 8, math.max(8, vw - w - 8))
+        local up = (ay + ah + 6 + h > vh - 8) and (ay - h - 6 >= 8)
+        body.AnchorPoint = Vector2.new(0, up and 1 or 0)
+        body.Position = UDim2.fromOffset(x, up and (ay - 6) or (ay + ah + 6))
+        body.Size = UDim2.fromOffset(w, 8)
+        body.BackgroundTransparency = 1
+        ov.Visible = true
+        play(body, {Size = UDim2.fromOffset(w, h), BackgroundTransparency = 0.04}, 0.26, QUINT)
+    end
+    box:GetPropertyChangedSignal("Text"):Connect(function()
+        local q = box.Text:lower()
+        local shown = 0
+        for _, r in ipairs(rows) do
+            local v = (q == "") or (r.name:lower():find(q, 1, true) ~= nil)
+            r.btn.Visible = v
+            if v then shown = shown + 1 end
+        end
+        if #rows > 0 then empty.Text = "No results" empty.Visible = (shown == 0) end
+    end)
+    ov.MouseButton1Click:Connect(D.close)
+    return D
+end
+
 local function newCtx(hostF, rad)
     local c = {}
     function c.drawer()
-        if not c.d then c.d = makeDrawer(hostF, rad) end
+        if not c.d then c.d = (SPHINX.DropStyle == "drawer") and makeDrawer(hostF, rad) or makePopup(hostF, rad) end
         return c.d
     end
     return c
@@ -1430,7 +1559,7 @@ function SPHINX:CreateWindow(C)
     local REF = C.ReferenceSize or Vector2.new(1280, 650)
     local root = new("Frame", {Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1)}, gui)
     local rootScale = new("UIScale", {}, root)
-    local DEFAULT, MINS, MAXS = Vector2.new(640, 410), Vector2.new(600, 330), Vector2.new(1000, 660)
+    local DEFAULT, MINS, MAXS = Vector2.new(620, 356), Vector2.new(560, 310), Vector2.new(1000, 660) -- v1.0.2: proporsi window dari video
     local winSize = Vector2.new(math.clamp(tonumber(F.UIW) or DEFAULT.X, MINS.X, MAXS.X), math.clamp(tonumber(F.UIH) or DEFAULT.Y, MINS.Y, MAXS.Y))
     local winPos, curPos, virt = nil, Vector2.new(), Vector2.new(REF.X, REF.Y)
     local layoutWin, layoutLauncher
@@ -1504,10 +1633,10 @@ function SPHINX:CreateWindow(C)
     end
 
     ------------------------------------------------------------------
-    -- TOAST (kanan bawah, maksimal 5, klik untuk menutup) + riwayat untuk lonceng
+    -- TOAST (kanan atas, maksimal 5, klik untuk menutup) + riwayat untuk lonceng
     ------------------------------------------------------------------
-    local toastHolder = new("Frame", {Name = "Toasts", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -20, 1, -20), Size = UDim2.new(0, 280, 1, -20), BackgroundTransparency = 1, ZIndex = 200}, root)
-    local toastLay = new("UIListLayout", {Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Bottom}, toastHolder)
+    local toastHolder = new("Frame", {Name = "Toasts", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 12), Size = UDim2.new(0, 360, 1, -20), BackgroundTransparency = 1, ZIndex = 200}, root)
+    local toastLay = new("UIListLayout", {Padding = UDim.new(0, 0), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Top}, toastHolder)
     local Toast = {side = 1} -- side: 1 = toast masuk dari kanan, -1 = dari kiri
     function Toast.setPos(name) -- "Bottom right" / "Bottom left" / "Top right" / "Top left"
         name = tostring(name or "")
@@ -1533,23 +1662,25 @@ function SPHINX:CreateWindow(C)
         if notifHook then notifHook() end
         if F.NotifToasts == false then return end -- toast dimatikan: tetap masuk riwayat lonceng
         local GAP = 8 -- jarak antar toast ada DI DALAM wrap (di atas kartu), jadi tumpukan bisa menutup tanpa loncat
-        local H = acts and 88 or 58
+        local H = acts and 134 or 100
         local wrap = new("Frame", {Size = UDim2.new(1, 0, 0, NOANIM and (H + GAP) or 0), BackgroundTransparency = 1, LayoutOrder = toastN}, toastHolder)
-        local m = new("Frame", {Position = UDim2.fromOffset(310 * Toast.side, GAP), Size = UDim2.new(1, 0, 1, -GAP), BackgroundColor3 = T.bg:Lerp(T.el, 0.55), BackgroundTransparency = 0.04, BorderSizePixel = 0, ClipsDescendants = true}, wrap)
-        corner(m, 12)
-        stroke(m, WHITE, 1, 0.92) -- tepi tipis netral (tanpa garis warna di samping)
-        local ic = new("Frame", {Position = UDim2.fromOffset(12, 11), Size = UDim2.fromOffset(28, 28), BackgroundColor3 = color, BackgroundTransparency = 0.84, BorderSizePixel = 0}, m)
+        local m = new("Frame", {Position = UDim2.fromOffset(400 * Toast.side, GAP), Size = UDim2.new(1, 0, 1, -GAP), BackgroundColor3 = Color3.fromRGB(10, 10, 12), BackgroundTransparency = 0.1, BorderSizePixel = 0, ClipsDescendants = true}, wrap)
+        corner(m, 14)
+        stroke(m, WHITE, 1, 0.78) -- tepi tipis netral (tanpa garis warna di samping)
+        local ic = new("Frame", {Position = UDim2.fromOffset(14, 12), Size = UDim2.fromOffset(28, 28), BackgroundColor3 = color, BackgroundTransparency = 0.8, BorderSizePixel = 0}, m)
         corner(ic, 8)
         local glyph = img or ((color == T.bad) and "close") or ((color == T.warn) and "info") or "check"
         mkIcon(ic, glyph, img and 14 or 12, color, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)})
-        text(m, {Text = tostring(title or ""), Position = UDim2.fromOffset(50, 8), Size = UDim2.new(1, -62, 0, 15), W = 3, TextSize = 12, TextColor3 = T.text})
-        text(m, {Text = tostring(msg or ""), Position = UDim2.fromOffset(50, 24), Size = UDim2.new(1, -62, 0, 22), TextSize = 10, W = 2, TextColor3 = T.mid, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top})
+        text(m, {Text = LOGONAME, Position = UDim2.fromOffset(52, 12), Size = UDim2.new(1, -90, 0, 28), W = 4, TextSize = 13, TextColor3 = T.text}) -- v1.0.2: nama app di samping ikon (video)
+        text(m, {Text = tostring(title or ""), Position = UDim2.fromOffset(14, 46), Size = UDim2.new(1, -28, 0, 16), W = 4, TextSize = 12, TextColor3 = T.text})
+        text(m, {Text = tostring(msg or ""), Position = UDim2.fromOffset(14, 64), Size = UDim2.new(1, -28, 0, 24), TextSize = 11, W = 3, TextColor3 = T.mid, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top})
+        mkIcon(m, "close", 14, T.mid, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 18)})
         local gone, entry = false, {}
         local function leave()
             if gone then return end
             gone = true
             for i, e in ipairs(toasts) do if e == entry then table.remove(toasts, i) break end end
-            play(m, {Position = UDim2.fromOffset(310 * Toast.side, GAP)}, 0.45, QUINT, Enum.EasingDirection.In)
+            play(m, {Position = UDim2.fromOffset(400 * Toast.side, GAP)}, 0.45, QUINT, Enum.EasingDirection.In)
             if NOANIM then wrap:Destroy() return end
             task.delay(aT(0.3), function() play(wrap, {Size = UDim2.new(1, 0, 0, 0)}, 0.28) end) -- tinggi menutup, toast lain bergeser mulus
             task.delay(aT(0.62), function() wrap:Destroy() end)
@@ -1561,7 +1692,7 @@ function SPHINX:CreateWindow(C)
         if acts then
             local lum = color.R * 0.299 + color.G * 0.587 + color.B * 0.114
             local onCol = (lum > 0.62) and Color3.fromRGB(14, 14, 20) or WHITE
-            local row = new("Frame", {Position = UDim2.fromOffset(50, 52), Size = UDim2.new(1, -62, 0, 22), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 8}, m)
+            local row = new("Frame", {Position = UDim2.fromOffset(14, 94), Size = UDim2.new(1, -28, 0, 22), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 8}, m)
             new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, row)
             for i, a in ipairs(acts) do
                 if type(a) ~= "table" then a = {Text = tostring(a)} end
@@ -1592,7 +1723,7 @@ function SPHINX:CreateWindow(C)
     local wsh = shadow(shell)
     local win = new("Frame", {Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1),
         BackgroundColor3 = WHITE, BorderSizePixel = 0, ClipsDescendants = true, Active = true}, shell)
-    corner(win, 12)
+    corner(win, 16)
     stroke(win, T.outline, 1, 0.78) -- tepi tipis netral (di video tidak ada bingkai berwarna)
     local winG = new("UIGradient", {Rotation = 135}, win)
     local function paintWin()
@@ -1604,7 +1735,7 @@ function SPHINX:CreateWindow(C)
     -- Dibuat PERTAMA supaya selalu di belakang sidebar & konten. Ganti ART_T (0 = penuh, 1 = hilang) kalau mau lebih jelas / lebih samar.
     do
         local ART_T = 0.9
-        local img = new("ImageLabel", {Name = "Mascot", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -4, 1, 0), Size = UDim2.fromScale(0.5, 0.94), BackgroundTransparency = 1, BorderSizePixel = 0,
+        local img = new("ImageLabel", {Name = "Mascot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 86, 0.58, 0), Size = UDim2.fromScale(0.5, 0.94), BackgroundTransparency = 1, BorderSizePixel = 0, -- v1.0.2: watermark di tengah area konten (video)
             ImageTransparency = ART_T, ScaleType = Enum.ScaleType.Fit, Visible = false}, win)
         new("UIAspectRatioConstraint", {AspectRatio = tonumber(SPHINX.ArtRatio) or 0.725}, img)
         task.spawn(function() -- dimuat di belakang layar; executor tanpa file API = tanpa gambar (UI tetap jalan)
@@ -1622,7 +1753,7 @@ function SPHINX:CreateWindow(C)
         new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1)})}, ln)
     end
     local winScale = new("UIScale", {Scale = 1}, win)
-    local ctxWin = newCtx(win, 12)
+    local ctxWin = newCtx(win, 16)
 
     layoutWin = function(anim)
         local sz = Vector2.new(math.min(winSize.X, virt.X - 20), math.min(winSize.Y, virt.Y - 20))
@@ -1639,14 +1770,14 @@ function SPHINX:CreateWindow(C)
     ------------------------------------------------------------------
     -- SIDEBAR: logo, grup navigasi (ikon + nama + panah urut), item halaman, tombol UI Settings
     ------------------------------------------------------------------
-    local SIDE_W, LOGO_H, FOOT_H = 160, 58, 56
-    local sbg = new("Frame", {Name = "Sidebar", Size = UDim2.new(0, SIDE_W, 1, 0), BackgroundColor3 = T.side, BorderSizePixel = 0, ClipsDescendants = true}, win)
-    corner(sbg, 12)
-    new("Frame", {Position = UDim2.new(1, -12, 0, 0), Size = UDim2.new(0, 12, 1, 0), BackgroundColor3 = T.side, BorderSizePixel = 0}, sbg) -- luruskan sisi kanan
-    new("Frame", {Name = "Separator", Position = UDim2.fromOffset(SIDE_W - 1, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = T.outline, BackgroundTransparency = 0.55, BorderSizePixel = 0}, win)
+    local SIDE_W, LOGO_H, FOOT_H = 172, 48, 64 -- v1.0.2: LOGO_H = tinggi header window (logo + chip + tombol window), seperti di video
+    local sbg = new("Frame", {Name = "Sidebar", Size = UDim2.new(0, SIDE_W, 1, 0), BackgroundColor3 = T.side, BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true}, win)
+    corner(sbg, 16)
+    new("Frame", {Position = UDim2.new(1, -12, 0, 0), Size = UDim2.new(0, 12, 1, 0), BackgroundColor3 = T.side, BackgroundTransparency = 1, BorderSizePixel = 0}, sbg) -- luruskan sisi kanan
+    new("Frame", {Name = "Separator", Position = UDim2.fromOffset(SIDE_W - 1, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = T.outline, BackgroundTransparency = 0.55, BorderSizePixel = 0, Visible = false}, win) -- v1.0.2: video tanpa garis pemisah sidebar
 
-local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1, 0, LOGO_H), BackgroundTransparency = 1, Active = true}, win)
-    local BS = 32                                    -- ukuran badge (px)
+local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(1, 0, 0, LOGO_H), BackgroundTransparency = 1, Active = true}, win) -- v1.0.2: baris header selebar window
+    local BS = 28                                    -- ukuran badge (px)
     local BX, BY = 14, math.floor((LOGO_H - BS) / 2) -- posisi badge: kiri, tengah vertikal
 
     -- glow aksen berlapis di belakang badge (berdenyut pelan, diam kalau "Reduce animation" aktif)
@@ -1664,7 +1795,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
     local bgG, chG, bnT -- gradien badge & huruf, lapisan banner yang di-tint; dicat ulang saat tema berganti
     if SXBANNER then
         -- banner SPHINX (cadangan buatan kode): kartu gelap | logo kucing | wordmark renggang
-        local card = new("Frame", {Name = "SxBanner", Position = UDim2.fromOffset(9, 7), Size = UDim2.new(1, -18, 1, -14), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2}, dragLogo)
+        local card = new("Frame", {Name = "SxBanner", Position = UDim2.fromOffset(9, 7), Size = UDim2.fromOffset(SIDE_W - 20, LOGO_H - 14), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 2}, dragLogo)
         corner(card, 9)
         local cardG = new("UIGradient", {Rotation = 15}, card)
         for _, d in ipairs({}) do
@@ -1684,14 +1815,13 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         themeFns[#themeFns + 1] = paintSx
     elseif BANNER ~= "" then
         -- banner SPHINX: ukuran & posisi (kiri 12, atas 6, 137x47). Lapisan bawah = logo kucing + orbit (di-tint warna tema), lapisan atas = wordmark SPHINX + tagline putih
-        local bp = {Position = UDim2.fromOffset(12, 7), Size = UDim2.fromOffset(137, 45), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit}
+        -- v1.0.2: header video = logo kecil + nama. Banner bawaan hanya dipakai bagian logo kucing (crop kiri 150x173); nama ditulis teks di sebelahnya.
+        local bp = {Position = UDim2.fromOffset(14, math.floor((LOGO_H - 30) / 2)), Size = UDim2.fromOffset(26, 30), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit}
+        if BANNER2 == "" then bp.Position, bp.Size = UDim2.fromOffset(12, 7), UDim2.fromOffset(120, LOGO_H - 14) end -- banner buatan sendiri (C.Banner): tampil utuh
         bp.Name, bp.Image, bp.ZIndex = "Banner", BANNER, 2
+        if BANNER2 ~= "" then bp.ImageRectOffset, bp.ImageRectSize = Vector2.new(0, 0), Vector2.new(150, 173) end
         local bi = new("ImageLabel", bp, dragLogo)
-        if BANNER2 ~= "" then
-            bnT = bi
-            bp.Name, bp.Image, bp.ZIndex = "BannerShine", BANNER2, 3
-            new("ImageLabel", bp, dragLogo)
-        end
+        if BANNER2 ~= "" then bnT = bi end
     elseif LOGO ~= "" then
         -- kalau C.Logo / C.LogoUrl diisi, gambarnya dipakai sebagai ikon di kiri
         new("ImageLabel", {Name = "Logo", Position = UDim2.fromOffset(BX, BY), Size = UDim2.fromOffset(BS, BS), BackgroundTransparency = 1,
@@ -1710,39 +1840,88 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
     end
 
     -- nama: putih -> lavender muda, otomatis mengecil kalau namanya panjang
-    local NX = BX + BS + 10
-    local nm = text(dragLogo, {Name = "LogoName", Text = LOGONAME, Position = UDim2.fromOffset(NX, 0), Size = UDim2.new(1, -(NX + 8), 1, 0),
-        W = 3, TextSize = 15, TextScaled = true, TextTruncate = NOTRUNC, ZIndex = 2})
+    local NX = ((BANNER ~= "" and BANNER2 ~= "") and (BX + 26 + 9)) or (BX + BS + 10)
+    local nm = text(dragLogo, {Name = "LogoName", Text = LOGONAME, Position = UDim2.fromOffset(NX, 0), Size = UDim2.new(0, 150, 1, 0),
+        W = 4, TextSize = 15, TextScaled = true, TextTruncate = NOTRUNC, ZIndex = 2})
     new("UITextSizeConstraint", {MinTextSize = 7, MaxTextSize = 15}, nm)
     local ng = new("UIGradient", {}, nm)
-    nm.Visible = BANNER == "" and not SXBANNER -- teks nama sudah ada di dalam banner
+    nm.Visible = (BANNER == "" or BANNER2 ~= "") and not SXBANNER -- nama tampil sebagai teks di samping logo (banner buatan sendiri sudah memuat namanya)
 
     -- garis pemisah tipis di bawah banner (nuansa ungu)
-    local ll = new("Frame", {Name = "LogoLine", Position = UDim2.fromOffset(0, LOGO_H), Size = UDim2.new(0, SIDE_W - 1, 0, 1), BackgroundTransparency = 0.4, BorderSizePixel = 0}, win)
+    local ll = new("Frame", {Name = "LogoLine", Position = UDim2.fromOffset(14, LOGO_H), Size = UDim2.new(1, -28, 0, 1), BackgroundTransparency = 0.2, BorderSizePixel = 0}, win)
+    new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.22, 0.35), NumberSequenceKeypoint.new(0.78, 0.55), NumberSequenceKeypoint.new(1, 1)})}, ll)
 
     local function paintBanner()
         if bnT then bnT.ImageColor3 = bannerTint(T.accent) end
         if bgG then bgG.Color = ColorSequence.new(T.accent:Lerp(WHITE, 0.12), T.accent2) end
         if chG then chG.Color = ColorSequence.new(WHITE, T.accentL) end
         ng.Color = ColorSequence.new(WHITE, T.accentL:Lerp(WHITE, 0.5))
-        ll.BackgroundColor3 = T.outline
+        ll.BackgroundColor3 = T.accent:Lerp(T.bg, 0.5)
     end
     paintBanner()
     themeFns[#themeFns + 1] = paintBanner
     
-    local NAV_Y = LOGO_H + 5
+    -- v1.0.2 HEADER (sesuai video): kanan = chip nama game | ping live | executor, lalu tombol minimize / maximize / close.
+    -- Tombol disambungkan ke aksi buka/tutup window di bawah (dekat dragWin(dragLogo)). Semua di dalam do-block supaya jatah 200 variabel lokal tidak habis.
+    do
+        local H = {}
+        Window._hdr = H
+        local cl = new("Frame", {Name = "HeaderRight", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 0), Size = UDim2.new(0, 0, 0, LOGO_H), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, BorderSizePixel = 0}, dragLogo)
+        new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder}, cl)
+        local function chip(order, iconName, txt)
+            local c = new("Frame", {Name = "Chip" .. order, LayoutOrder = order, Size = UDim2.new(0, 0, 0, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = T.chip, BackgroundTransparency = 0.3, BorderSizePixel = 0}, cl)
+            corner(c, "full")
+            new("UIPadding", {PaddingLeft = UDim.new(0, 11), PaddingRight = UDim.new(0, 11)}, c)
+            new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, c)
+            if iconName then
+                local slot = new("Frame", {LayoutOrder = 1, Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1}, c)
+                mkIcon(slot, iconName, 12, T.mid, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)})
+            end
+            local l = text(c, {LayoutOrder = 2, Text = tostring(txt), Size = UDim2.new(0, 0, 1, 0), AutomaticSize = Enum.AutomaticSize.X, W = 2, TextSize = 11, TextColor3 = T.text, TextTruncate = NOTRUNC})
+            return c, l
+        end
+        local gname = tostring(curName or "")
+        pcall(function()
+            if utf8.len(gname) and utf8.len(gname) > 16 then gname = gname:sub(1, utf8.offset(gname, 16) - 1) .. "…" end
+        end)
+        chip(1, nil, gname ~= "" and gname or "Game")
+        local _, pingL = chip(2, "signal", "-- ms")
+        local exName = "Executor"
+        pcall(function() exName = tostring((identifyexecutor or getexecutorname)()) end)
+        chip(3, "zap", exName)
+        task.spawn(function() -- ping live (Data Ping), diperbarui tiap 2 detik selama window ada
+            local STAT = game:GetService("Stats")
+            while gui.Parent do
+                local ok, v = pcall(function() return STAT.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+                if ok and type(v) == "number" and pingL.Parent then pingL.Text = math.floor(v + 0.5) .. " ms" end
+                task.wait(2)
+            end
+        end)
+        new("Frame", {Name = "Gap", LayoutOrder = 4, Size = UDim2.fromOffset(6, 1), BackgroundTransparency = 1}, cl)
+        local function wbtn(order, iconName, sz)
+            local b = new("TextButton", {Name = "Win" .. iconName, LayoutOrder = order, Size = UDim2.fromOffset(28, 28), BackgroundColor3 = T.hover, BackgroundTransparency = 1, Text = "", AutoButtonColor = false, BorderSizePixel = 0}, cl)
+            corner(b, 9)
+            local ic = mkIcon(b, iconName, sz, T.mid, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)})
+            b.MouseEnter:Connect(function() play(b, {BackgroundTransparency = 0.5}, 0.12) ic.tint(T.text, 0.12) end)
+            b.MouseLeave:Connect(function() play(b, {BackgroundTransparency = 1}, 0.12) ic.tint(T.mid, 0.12) end)
+            return b
+        end
+        H.min, H.max, H.close = wbtn(5, "minus", 14), wbtn(6, "maximize", 15), wbtn(7, "close", 15)
+    end
+
+    local NAV_Y = LOGO_H + 6
     local nav = new("ScrollingFrame", {Name = "Nav", Active = true, Position = UDim2.fromOffset(0, NAV_Y), Size = UDim2.new(1, -1, 1, -(NAV_Y + FOOT_H)), BackgroundTransparency = 1, BorderSizePixel = 0,
         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 0, ScrollingDirection = Enum.ScrollingDirection.Y}, sbg)
-    new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6)}, nav) -- jarak antar grup
-    new("UIPadding", {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 6)}, nav)
+    new("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4)}, nav) -- jarak antar grup
+    new("UIPadding", {PaddingLeft = UDim.new(0, 11), PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 4)}, nav)
 
     -- kartu profil (kiri bawah): avatar + nama + @username. Klik = buka / tutup UI Settings
-    local setBtn = new("TextButton", {Name = "UISettings", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 10, 1, -9), Size = UDim2.new(1, -21, 0, 40), BackgroundColor3 = T.profile,
+    local setBtn = new("TextButton", {Name = "UISettings", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 11, 1, -12), Size = UDim2.new(1, -18, 0, 42), BackgroundColor3 = T.profile,
         Text = "", AutoButtonColor = false, BorderSizePixel = 0}, sbg)
-    corner(setBtn, 8)
-    stroke(setBtn, T.outline, 1, 0)
+    corner(setBtn, 11)
+    stroke(setBtn, T.outline, 1, 0.55)
     do
-        local avatar = new("ImageLabel", {Name = "Avatar", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(28, 28), BackgroundColor3 = T.chip, BorderSizePixel = 0,
+        local avatar = new("ImageLabel", {Name = "Avatar", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 7, 0.5, 0), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = T.chip, BorderSizePixel = 0,
             ScaleType = Enum.ScaleType.Crop}, setBtn)
         corner(avatar, "full")
         Window._prof = {avatar = avatar}
@@ -1751,18 +1930,18 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             if ok and type(img) == "string" and img ~= "" then avatar.Image = img end
         end)
     end
-    local setIc = mkIcon(setBtn, "settings", 11, T.dim, {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0)})
-    local setLb = text(setBtn, {Text = tostring((pl.DisplayName ~= "" and pl.DisplayName) or pl.Name), Position = UDim2.fromOffset(42, 5), Size = UDim2.new(1, -64, 0, 15), W = 3, TextSize = 10, TextColor3 = T.text, TextTruncate = Enum.TextTruncate.AtEnd})
-    Window._prof.name, Window._prof.user = setLb, text(setBtn, {Text = "@" .. pl.Name, Position = UDim2.fromOffset(42, 20), Size = UDim2.new(1, -64, 0, 14), W = 1, TextSize = 9, TextColor3 = T.dim, TextTruncate = Enum.TextTruncate.AtEnd})
+    local setIc = mkIcon(setBtn, "settings", 11, T.dim, {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0), Visible = false}) -- v1.0.2: video tanpa ikon gear (klik kartu = buka Settings tetap jalan)
+    local setLb = text(setBtn, {Text = tostring((pl.DisplayName ~= "" and pl.DisplayName) or pl.Name), Position = UDim2.fromOffset(46, 0), Size = UDim2.new(1, -56, 1, 0), W = 3, TextSize = 11, TextColor3 = T.text, TextTruncate = Enum.TextTruncate.AtEnd})
+    Window._prof.name, Window._prof.user = setLb, text(setBtn, {Text = "@" .. pl.Name, Position = UDim2.fromOffset(46, 20), Size = UDim2.new(1, -56, 0, 14), W = 1, TextSize = 9, TextColor3 = T.dim, TextTruncate = Enum.TextTruncate.AtEnd, Visible = false})
 
     ------------------------------------------------------------------
     -- MAIN: judul halaman + subjudul, tombol bintang / lonceng / pencarian, chip sub-tab, konten
     ------------------------------------------------------------------
     local main = new("Frame", {Name = "Main", Position = UDim2.fromOffset(SIDE_W, 0), Size = UDim2.new(1, -SIDE_W, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true}, win)
-    local dragMain = new("Frame", {Name = "DragZone", Size = UDim2.new(1, 0, 0, 48), BackgroundTransparency = 1, Active = true}, main)
-    local titleL = text(main, {Name = "Title", Text = "", Position = UDim2.fromOffset(14, 11), Size = UDim2.new(1, -270, 0, 18), W = 3, TextSize = 14})
+    local dragMain = new("Frame", {Name = "DragZone", Size = UDim2.new(0, 0, 0, 0), BackgroundTransparency = 1, Active = true}, main) -- v1.0.2: area drag = header (dragLogo)
+    local titleL = text(main, {Name = "Title", Text = "", Position = UDim2.fromOffset(14, 11), Size = UDim2.new(1, -270, 0, 18), W = 3, TextSize = 14, Visible = false})
     skin(titleL, "TextColor3", "accentL")
-    local subL = text(main, {Name = "Subtitle", Text = "", Position = UDim2.fromOffset(14, 30), Size = UDim2.new(1, -270, 0, 12), TextSize = 10, W = 1, TextColor3 = T.faint})
+    local subL = text(main, {Name = "Subtitle", Text = "", Position = UDim2.fromOffset(14, 30), Size = UDim2.new(1, -270, 0, 12), TextSize = 10, W = 1, TextColor3 = T.faint, Visible = false})
     local hl = new("Frame", {Name = "HeaderLine", Position = UDim2.fromOffset(14, 47), Size = UDim2.new(1, -28, 0, 1), BackgroundColor3 = T.outline, BackgroundTransparency = 0.35, BorderSizePixel = 0, Visible = false}, main) -- garis header dimatikan (video tidak punya)
     new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.7, 0.55), NumberSequenceKeypoint.new(1, 1)})}, hl)
 
@@ -1784,14 +1963,31 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
     local badgeL = text(badge, {Size = UDim2.fromScale(1, 1), TextXAlignment = XC, W = 3, TextSize = 8, TextTruncate = NOTRUNC, ZIndex = 6, Text = "0"})
     starB.Visible, bellB.Visible = false, false -- header video hanya berisi kotak pencarian; ganti ke true kalau mau bintang / lonceng muncul lagi
 
-    local sBox = new("Frame", {Name = "Search", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 13), Size = UDim2.fromOffset(SEARCH_W, 23), BackgroundColor3 = T.chip, BorderSizePixel = 0}, main)
-    corner(sBox, "full")
-    local sStroke = stroke(sBox, T.outline, 1, 0.85)
-    mkIcon(sBox, "search", 11, T.mid, {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0)})
-    local sInput = new("TextBox", {Size = UDim2.new(1, -34, 1, 0), Position = UDim2.fromOffset(28, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Text = "", PlaceholderText = "Search tabs/groups...",
-        PlaceholderColor3 = T.faint, TextColor3 = T.text, FontFace = FONT[2], TextSize = 10, TextXAlignment = XL, ClearTextOnFocus = false, TextTruncate = Enum.TextTruncate.AtEnd}, sBox)
+    local sBox = new("Frame", {Name = "Search", Position = UDim2.fromOffset(42, LOGO_H + 10), Size = UDim2.new(1, -52, 0, 36), BackgroundColor3 = T.field, BorderSizePixel = 0}, main)
+    corner(sBox, 12)
+    local sStroke = stroke(sBox, T.outline, 1, 0.45)
+    mkIcon(sBox, "search", 13, T.mid, {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0)})
+    local sInput = new("TextBox", {Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(36, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Text = "", PlaceholderText = "Search...",
+        PlaceholderColor3 = T.faint, TextColor3 = T.text, FontFace = FONT[2], TextSize = 12, TextXAlignment = XL, ClearTextOnFocus = false, TextTruncate = Enum.TextTruncate.AtEnd}, sBox)
     sInput.Focused:Connect(function() play(sStroke, {Color = T.accent, Transparency = 0.3}, 0.2) end)
-    sInput.FocusLost:Connect(function() play(sStroke, {Color = T.outline, Transparency = 0.85}, 0.2) end)
+    sInput.FocusLost:Connect(function() play(sStroke, {Color = T.outline, Transparency = 0.45}, 0.2) end)
+
+    -- v1.0.2: tombol "‹" di kiri kotak pencarian (video) = sembunyikan / tampilkan sidebar
+    do
+        local cb = new("TextButton", {Name = "CollapseSide", Position = UDim2.fromOffset(8, LOGO_H + 10), Size = UDim2.fromOffset(28, 36), BackgroundColor3 = T.field, Text = "", AutoButtonColor = false, BorderSizePixel = 0}, main)
+        corner(cb, 12)
+        stroke(cb, T.outline, 1, 0.45)
+        local ci = mkIcon(cb, "chevronleft", 14, T.text, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)})
+        local sideOn = true
+        cb.MouseEnter:Connect(function() play(cb, {BackgroundColor3 = T.hover}, 0.15) end)
+        cb.MouseLeave:Connect(function() play(cb, {BackgroundColor3 = T.field}, 0.15) end)
+        cb.MouseButton1Click:Connect(function()
+            sideOn = not sideOn
+            play(sbg, {Position = UDim2.fromOffset(sideOn and 0 or -SIDE_W, 0)}, 0.32)
+            play(main, {Position = UDim2.fromOffset(sideOn and SIDE_W or 0, 0), Size = UDim2.new(1, sideOn and -SIDE_W or 0, 1, 0)}, 0.32)
+            play(ci.inst, {Rotation = sideOn and 0 or 180}, 0.25)
+        end)
+    end
 
     -- resize handle: tiga garis diagonal samar
     local rh = new("TextButton", {Name = "ResizeHandle", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -3, 1, -3), Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 100}, win)
@@ -2050,7 +2246,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
     end
     -- tirai warna latar di atas seluruh window: memudar saat buka / menyala saat tutup, supaya isi window muncul & hilang mulus (bukan "pop")
     local winVeil = new("Frame", {Name = "Veil", Size = UDim2.fromScale(1, 1), BackgroundColor3 = T.bg, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 400, Visible = false}, win)
-    corner(winVeil, 12)
+    corner(winVeil, 16)
     local vTok = 0
     local pillSq = new("UIScale", {Scale = 1}, launcher) -- pill ikut "ditekan" saat window buka/tutup + sedikit terangkat saat disorot
     if not (UIS.TouchEnabled and not UIS.MouseEnabled) then
@@ -2123,6 +2319,27 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
     dragWin(dragMain)
     dragWin(dragLogo)
 
+    do -- v1.0.2: tombol window di header (video). Minimize & close = sembunyikan window ke pill (script tetap jalan); maximize = besar / kembali.
+        local H = Window._hdr
+        H.close.MouseButton1Click:Connect(function() closeA() end)
+        H.min.MouseButton1Click:Connect(function() closeA() end)
+        local full, backSize, backPos = false, nil, nil
+        H.max.MouseButton1Click:Connect(function()
+            if not full then
+                backSize, backPos = winSize, winPos
+                local nw = math.clamp(virt.X - 60, MINS.X, MAXS.X)
+                local nh = math.clamp(virt.Y - 60, MINS.Y, MAXS.Y)
+                winSize = Vector2.new(nw, nh)
+                winPos = Vector2.new(math.max(10, (virt.X - nw) / 2), math.max(10, (virt.Y - nh) / 2))
+                full = true
+            else
+                winSize, winPos = backSize or winSize, backPos
+                full = false
+            end
+            layoutWin(0.28)
+        end)
+    end
+
     local sizeUI = {} -- slider ukuran di Settings (diisi nanti) supaya ikut berubah saat window di-resize
     local function syncSizeUI()
         if sizeUI.w then sizeUI.w:Set(math.floor(winSize.X + 0.5)) end
@@ -2149,8 +2366,8 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
     ------------------------------------------------------------------
     -- NAVIGASI: grup (header + item halaman) -> halaman -> sub-tab (chip) -> kolom kartu
     ------------------------------------------------------------------
-    local GH, IH, IGAP, HGAP = 24, 30, 3, 2 -- tinggi header grup, tinggi item, jarak antar item, jarak header -> item
-    local TOP0, TOP1 = 50, 82 -- awal konten tanpa / dengan baris chip
+    local GH, IH, IGAP, HGAP = 0, 36, 4, 0 -- v1.0.2 (video: daftar tab datar tanpa judul grup, item 36px) | tinggi header grup, tinggi item, jarak antar item, jarak header -> item
+    local TOP0, TOP1 = LOGO_H + 50, LOGO_H + 82 -- v1.0.2: di bawah header + kotak pencarian | awal konten tanpa / dengan baris chip
     local groups, glist, pages = {}, {}, {}
     local cur, lastPage, searching = nil, nil, false
     local SETTINGS = "\0settings"
@@ -2177,7 +2394,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         groups[name] = g
         glist[#glist + 1] = g
         g.holder = new("Frame", {Name = name .. "Group", Size = UDim2.new(1, 0, 0, GH), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, LayoutOrder = #glist}, nav)
-        g.head = new("TextButton", {Name = "Header", Size = UDim2.new(1, 0, 0, GH), BackgroundColor3 = T.chip, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = ""}, g.holder)
+        g.head = new("TextButton", {Name = "Header", Size = UDim2.new(1, 0, 0, GH), BackgroundColor3 = T.chip, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", Visible = false}, g.holder)
         g.icon = mkIcon(g.head, icon or "dot", 12, T.nav, {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Visible = false}) -- gaya baru: header grup hanya teks kapital + chevron
         g.title = text(g.head, {Text = string.upper(name), Position = UDim2.fromOffset(10, 2), Size = UDim2.new(1, -34, 1, -2), W = 3, TextSize = 9, TextColor3 = T.nav})
         local sortIc = mkIcon(g.head, "chevron", 11, T.nav, {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 1), Rotation = 180})
@@ -2200,13 +2417,13 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         local scroll = new("ScrollingFrame", {Name = "Scroll", Active = true, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, ScrollBarImageTransparency = 0.3,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y, Visible = false}, parent)
         skin(scroll, "ScrollBarImageColor3", "accent")
-        new("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 14), PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16)}, scroll)
+        new("UIPadding", {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 14), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 9)}, scroll)
         local holder = new("Frame", {Name = "Columns", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, BorderSizePixel = 0}, scroll)
         new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Top}, holder)
-        local single = (columns == 1)
+        local single = true -- v1.0.2: video = satu kolom penuh (Column = 2 otomatis jatuh ke kolom 1)
         local function col(i)
             local c = new("Frame", {Name = "Col" .. i, Size = single and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -5, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, BorderSizePixel = 0, LayoutOrder = i}, holder)
-            new("UIListLayout", {Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder}, c)
+            new("UIListLayout", {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder}, c)
             return c
         end
         local cL = col(1)
@@ -2235,14 +2452,14 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         else
             set(p.pill, {BackgroundTransparency = on and 0 or 1})
         end
-        set(p.pillSt, {Transparency = 1}) -- tanpa bingkai & titik: pil aktif = isi penuh warna aksen
+        set(p.pillSt, {Transparency = on and 0.62 or 1}) -- v1.0.2: kotak aktif punya bingkai tipis (video)
         if p.dot then set(p.dot, {BackgroundTransparency = 1}) end
         set(p.item, {BackgroundTransparency = 1})
-        set(p.label, {TextColor3 = on and WHITE or T.nav})
-        p.label.FontFace = on and FONT[3] or FONT[2]
-        p.icon.tint(on and T.iconOn or T.navIc, instant and 0 or 0.22)
+        set(p.label, {TextColor3 = on and T.accentL or Color3.fromRGB(226, 228, 236)})
+        p.label.FontFace = FONT[3]
+        p.icon.tint(on and T.accentL or Color3.fromRGB(226, 228, 236), instant and 0 or 0.22)
         if p.badge then set(p.badge, {BackgroundTransparency = 1}) end
-        set(p.bar, {Size = UDim2.fromOffset(3, on and 16 or 0)}) -- garis putih di kiri tab aktif
+        set(p.bar, {Size = UDim2.fromOffset(3, 0)}) -- v1.0.2: tanpa garis indikator di kiri (video)
         set(p.barGlow, {Size = UDim2.fromOffset(7, 0), BackgroundTransparency = 1})
         if p.iconGlow then set(p.iconGlow, {Transparency = 1}) end
         if on and not instant and not NOANIM then -- kilau gradien saat tab dipilih
@@ -2270,20 +2487,20 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             local g = createGroup(gname, nil)
             p.group = g
             p.item = new("TextButton", {Name = name .. "Button", LayoutOrder = #g.pages + 1, Size = UDim2.new(1, 0, 0, IH), BackgroundColor3 = T.chip, BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = ""}, g.items)
-            corner(p.item, 8)
+            corner(p.item, 10)
             -- pil aktif (gradien horizontal), hanya tampil saat tab dipilih
             p.pill = new("Frame", {Name = "Pill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0}, p.item)
-            corner(p.pill, 8)
+            corner(p.pill, 10)
             p.pillG = new("UIGradient", {Rotation = 0}, p.pill)
             p.pillSt = skin(stroke(p.pill, T.accent, 1.2, 1), "Color", "accent")
-            p.badge = new("Frame", {Name = "IconBadge", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 9, 0.5, 0), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = T.chip, BackgroundTransparency = 1, BorderSizePixel = 0}, p.item)
+            p.badge = new("Frame", {Name = "IconBadge", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 11, 0.5, 0), Size = UDim2.fromOffset(20, 20), BackgroundColor3 = T.chip, BackgroundTransparency = 1, BorderSizePixel = 0}, p.item)
             corner(p.badge, 6)
             new("UIGradient", {Rotation = 45, Color = ColorSequence.new(WHITE, Color3.fromRGB(170, 170, 182))}, p.badge)
             p.icon = mkIcon(p.badge, icon or "dot", 14, T.navIc, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)})
             if p.icon.inst:IsA("TextLabel") then -- ikon teks: outline lembut supaya terlihat bercahaya saat aktif
                 p.iconGlow = skin(new("UIStroke", {Thickness = 1.5, Transparency = 1}, p.icon.inst), "Color", "accentL")
             end
-            p.label = text(p.item, {Text = name, Position = UDim2.fromOffset(38, 0), Size = UDim2.new(1, -56, 1, 0), W = 2, TextSize = 11, TextColor3 = T.nav})
+            p.label = text(p.item, {Text = name, Position = UDim2.fromOffset(40, 0), Size = UDim2.new(1, -58, 1, 0), W = 3, TextSize = 12, TextColor3 = Color3.fromRGB(226, 228, 236)})
             -- garis glow di tepi kiri pil
             p.barGlow = new("Frame", {Name = "IndicatorGlow", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(7, 0), BackgroundTransparency = 1, BorderSizePixel = 0}, p.item)
             corner(p.barGlow, "full")
@@ -2311,15 +2528,15 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             p.item.MouseEnter:Connect(function()
                 if not p.on then
                     play(p.item, {BackgroundTransparency = 0.55}, 0.15)
-                    play(p.label, {TextColor3 = T.text}, 0.15)
-                    p.icon.tint(T.iconOn, 0.15)
+                    play(p.label, {TextColor3 = WHITE}, 0.15)
+                    p.icon.tint(WHITE, 0.15)
                 end
             end)
             p.item.MouseLeave:Connect(function()
                 if not p.on then
                     play(p.item, {BackgroundTransparency = 1}, 0.15)
-                    play(p.label, {TextColor3 = T.nav}, 0.15)
-                    p.icon.tint(T.navIc, 0.15)
+                    play(p.label, {TextColor3 = Color3.fromRGB(226, 228, 236)}, 0.15)
+                    p.icon.tint(Color3.fromRGB(226, 228, 236), 0.15)
                 end
             end)
             p.item.MouseButton1Click:Connect(function()
@@ -2329,7 +2546,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             end)
         end
         p.frame = new("Frame", {Name = name, Position = UDim2.fromOffset(0, TOP0), Size = UDim2.new(1, 0, 1, -TOP0), BackgroundTransparency = 1, BorderSizePixel = 0, ClipsDescendants = true, Visible = false}, main)
-        p.chips = new("ScrollingFrame", {Name = name .. "Chips", Active = true, Position = UDim2.fromOffset(14, 55), Size = UDim2.new(1, -28, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+        p.chips = new("ScrollingFrame", {Name = name .. "Chips", Active = true, Position = UDim2.fromOffset(8, TOP0 + 5), Size = UDim2.new(1, -17, 0, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
             CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X, ScrollingDirection = Enum.ScrollingDirection.X, Visible = false}, main)
         new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center}, p.chips)
         new("UIPadding", {PaddingLeft = UDim.new(0, 1), PaddingRight = UDim.new(0, 1)}, p.chips)
@@ -2467,8 +2684,8 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         for _, p in pairs(pages) do
             if not p.hidden then
                 p.item.BackgroundColor3 = T.navOn
-                p.label.TextColor3 = p.on and WHITE or T.nav
-                p.icon.tint(p.on and T.iconOn or T.navIc, 0)
+                p.label.TextColor3 = p.on and T.accentL or Color3.fromRGB(226, 228, 236)
+                p.icon.tint(p.on and T.accentL or Color3.fromRGB(226, 228, 236), 0)
             end
             for i, s in ipairs(p.subs) do
                 s.chip.BackgroundColor3 = (p.curSub == i) and T.chipOn or T.chip
@@ -2588,11 +2805,11 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         end
         -- baris berkotak gaya baru (latar field + garis 1px + isi berpadding); h = tinggi isi, pad = padding atas/bawah
         local function boxRow(h, pad)
-            pad = pad or 8
+            pad = math.max(pad or 8, math.floor((52 - h) / 2)) -- v1.0.2: tinggi kartu minimal 52 (video)
             local f = new("Frame", {Size = UDim2.new(1, 0, 0, h + pad * 2), BackgroundColor3 = T.field, BorderSizePixel = 0, LayoutOrder = nextOrder()}, K._cur or container)
-            corner(f, 8)
-            stroke(f, T.outline, 1, 0)
-            new("UIPadding", {PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingTop = UDim.new(0, pad), PaddingBottom = UDim.new(0, pad)}, f)
+            corner(f, 12)
+            stroke(f, T.outline, 1, 0.55)
+            new("UIPadding", {PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), PaddingTop = UDim.new(0, pad), PaddingBottom = UDim.new(0, pad)}, f)
             f:SetAttribute("Boxed", true)
             f:SetAttribute("PadY", pad)
             return f
@@ -2601,14 +2818,14 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             local h = new("TextButton", {Name = "Hit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, ZIndex = 2}, f)
             if f:GetAttribute("Boxed") then -- tombol sentuh menutupi seluruh kotak (termasuk padding)
                 local py = f:GetAttribute("PadY") or 0
-                h.Position, h.Size = UDim2.fromOffset(-12, -py), UDim2.new(1, 24, 1, py * 2)
+                h.Position, h.Size = UDim2.fromOffset(-14, -py), UDim2.new(1, 28, 1, py * 2)
             end
             return h
         end
         -- judul + deskripsi di sisi kiri baris (rpad = ruang kosong di kanan)
         local function rowText(f, title, desc, rpad)
-            local t = text(f, {Text = tostring(title), Position = UDim2.fromOffset(0, desc and 1 or 0), Size = desc and UDim2.new(1, -rpad, 0, 14) or UDim2.new(1, -rpad, 1, 0), W = 3, TextSize = 11, TextColor3 = T.text})
-            local d = desc and text(f, {Text = tostring(desc), Position = UDim2.fromOffset(0, 16), Size = UDim2.new(1, -rpad, 0, 12), TextSize = 9, W = 1, TextColor3 = T.faint})
+            local t = text(f, {Text = tostring(title), Position = UDim2.fromOffset(0, desc and 0 or 0), Size = desc and UDim2.new(1, -rpad, 0, 16) or UDim2.new(1, -rpad, 1, 0), W = 3, TextSize = 13, TextColor3 = T.text})
+            local d = desc and text(f, {Text = tostring(desc), Position = UDim2.fromOffset(0, 17), Size = UDim2.new(1, -rpad, 0, 13), TextSize = 10, W = 1, TextColor3 = T.faint})
             return t, d
         end
         -- baris berkotak: kotak menyala saat kursor di atasnya; baris biasa: judul menyala putih (dilewati di layar sentuh)
@@ -2625,8 +2842,8 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         ----------------------------------------------------------------
         function K:Section(t)
             if type(t) == "table" then t = t.Title or t.Name or t.Text end
-            local f = row(18)
-            text(f, {Text = string.upper(tostring(t or "")), Size = UDim2.fromScale(1, 1), W = 3, TextSize = 10, TextColor3 = T.dim, TextTruncate = NOTRUNC})
+            local f = row(34)
+            text(f, {Text = tostring(t or ""), Position = UDim2.fromOffset(4, 8), Size = UDim2.new(1, -8, 1, -8), W = 3, TextSize = 13, TextColor3 = T.accentL, TextTruncate = NOTRUNC})
         end
 
         function K:Divider()
@@ -2683,11 +2900,22 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             local outlined = (style == "outline")
             local base = T.field
             local b = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = base, BorderSizePixel = 0, ClipsDescendants = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5)}, f)
-            corner(b, 8)
-            local st = stroke(b, T.outline, 1, 0)
+            corner(b, style == "card" and 12 or 8)
+            local st = stroke(b, T.outline, 1, style == "card" and 0.55 or 0)
             local bsc = new("UIScale", {Scale = 1}, b) -- efek tekan: tombol mengecil sedikit lalu memantul balik
             local tl, dl
-            if desc then
+            if style == "card" then -- v1.0.2: kartu tombol gaya video (judul kiri, ikon mouse kanan)
+                if desc then
+                    tl = text(b, {Text = tostring(title), Position = UDim2.fromOffset(14, 9), Size = UDim2.new(1, -60, 0, 16), W = 3, TextSize = 13, TextColor3 = T.text})
+                    dl = text(b, {Text = tostring(desc), Position = UDim2.fromOffset(14, 28), Size = UDim2.new(1, -60, 0, 14), TextSize = 10, W = 1, TextColor3 = T.faint})
+                else
+                    tl = text(b, {Text = tostring(title), Position = UDim2.fromOffset(14, 0), Size = UDim2.new(1, -60, 1, 0), W = 3, TextSize = 13, TextColor3 = T.text})
+                end
+                local ms = new("Frame", {Name = "MouseIcon", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(15, 21), BackgroundColor3 = T.mid, BorderSizePixel = 0}, b)
+                corner(ms, "full")
+                new("Frame", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.fromOffset(2, 9), BackgroundColor3 = base, BorderSizePixel = 0}, ms)
+                new("Frame", {Position = UDim2.fromOffset(0, 9), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = base, BorderSizePixel = 0}, ms)
+            elseif desc then
                 tl = text(b, {Text = tostring(title), Position = UDim2.fromOffset(12, 5), Size = UDim2.new(1, -24, 0, 14), W = 3, TextSize = 11, TextColor3 = T.text})
                 dl = text(b, {Text = tostring(desc), Position = UDim2.fromOffset(12, 20), Size = UDim2.new(1, -24, 0, 12), TextSize = 9, W = 1, TextColor3 = T.faint})
             else
@@ -2718,7 +2946,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         function K:Button(o)
             o = o or {}
             local desc = o.Desc or o.SubText
-            return makeButton(row(desc and 40 or 30), o, o.Style or (desc and "filled" or "outline"))
+            return makeButton(row(desc and 58 or 52), o, o.Style or "card")
         end
         -- beberapa tombol sebaris (rata lebar): K:Buttons({{Title = "Add", Callback = f}, {Title = "Clear", Callback = g}})
         function K:Buttons(list)
@@ -2744,13 +2972,13 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             local v = F[flag]
             if type(v) ~= "boolean" then v = (o.Default == true) or (o.Value == true) end
             local f = boxRow(desc and 30 or 20, 8)
-            local tl, dlab = rowText(f, title, desc, 52)
-            local sw = new("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(34, 18), BackgroundColor3 = v and T.accent or T.off, BorderSizePixel = 0}, f)
+            local tl, dlab = rowText(f, title, desc, 60)
+            local sw = new("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(42, 22), BackgroundColor3 = v and T.accent or T.off, BorderSizePixel = 0}, f)
             corner(sw, "full")
             local swSt = stroke(sw, v and T.accent or T.swLn, 1, 0)
-            local function kpos(x) return UDim2.new(0, x and 19 or 3, 0.5, 0) end
+            local function kpos(x) return UDim2.new(0, x and 23 or 3, 0.5, 0) end
             local function kcol(x) return x and onAcc() or T.knobOff end
-            local knob = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = kpos(v), Size = UDim2.fromOffset(12, 12), BackgroundColor3 = kcol(v), BorderSizePixel = 0}, sw)
+            local knob = new("Frame", {AnchorPoint = Vector2.new(0, 0.5), Position = kpos(v), Size = UDim2.fromOffset(16, 16), BackgroundColor3 = kcol(v), BorderSizePixel = 0}, sw)
             corner(knob, "full")
             local hit = overlay(f)
             hoverRow(hit, tl)
@@ -2992,31 +3220,29 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             end
             local function isSel(n) if multi then return chosen[n] == true end return single == n end
 
-            local f = row(desc and 70 or 56)
-            text(f, {Text = tostring(title), Size = UDim2.new(1, 0, 0, 14), W = 3, TextSize = 11})
-            local fy = 20
-            if desc then
-                text(f, {Text = tostring(desc), Position = UDim2.fromOffset(0, 15), Size = UDim2.new(1, 0, 0, 12), TextSize = 9, W = 1, TextColor3 = T.faint})
-                fy = 34
-            end
-            local fld = new("Frame", {Position = UDim2.fromOffset(0, fy), Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = T.field, BorderSizePixel = 0}, f)
-            corner(fld, 8)
-            local fst = stroke(fld, T.outline, 1, 0)
-            local vl = text(fld, {Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -40, 1, 0), TextSize = 11, W = 2, TextColor3 = T.text})
-            local dIc = mkIcon(fld, "chevron", 13, T.dim, {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -11, 0.5, 0)})
+            local card = boxRow(desc and 30 or 20, 8) -- v1.0.2: gaya video (judul kiri, kolom pilihan kanan)
+            local FW = 152
+            rowText(card, title, desc, FW + 16)
+            local fld = new("Frame", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(FW, 34), BackgroundColor3 = T.bg, BackgroundTransparency = 0.45, BorderSizePixel = 0}, card)
+            corner(fld, 12)
+            local fst = stroke(fld, T.swLn, 1, 0.2)
+            local vl = text(fld, {Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -38, 1, 0), TextSize = 12, W = 3, TextColor3 = T.text})
+            local dIcU = mkIcon(fld, "chevronup", 10, T.text, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -18, 0.5, -5)})
+            local dIcD = mkIcon(fld, "chevron", 10, T.text, {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -18, 0.5, 5)})
+            local dIc = {tint = function(c, t) dIcU.tint(c, t) dIcD.tint(c, t) end}
             local hit = overlay(fld)
             if not (UIS.TouchEnabled and not UIS.MouseEnabled) then
-                hit.MouseEnter:Connect(function() play(fld, {BackgroundColor3 = T.hover}, 0.15) play(fst, {Color = T.accent, Transparency = 0.6}, 0.15) dIc.tint(T.text) end)
-                hit.MouseLeave:Connect(function() play(fld, {BackgroundColor3 = T.field}, 0.15) play(fst, {Color = T.outline, Transparency = 0}, 0.15) dIc.tint(T.dim) end)
+                hit.MouseEnter:Connect(function() play(fld, {BackgroundColor3 = T.hover, BackgroundTransparency = 0.2}, 0.15) play(fst, {Color = T.accent, Transparency = 0.6}, 0.15) dIc.tint(T.accentL) end)
+                hit.MouseLeave:Connect(function() play(fld, {BackgroundColor3 = T.bg, BackgroundTransparency = 0.45}, 0.15) play(fst, {Color = T.swLn, Transparency = 0.2}, 0.15) dIc.tint(T.text) end)
             end
             local function refresh()
                 if multi then
                     local v = getVal()
-                    vl.Text = (#v == 0) and "Select..." or ((#v == 1) and v[1] or (#v .. " Selected"))
+                    vl.Text = (#v == 0) and "Select Option" or ((#v == 1) and v[1] or (#v .. " Selected"))
                 else
-                    vl.Text = single or "Select..."
+                    vl.Text = single or "Select Option"
                 end
-                vl.TextColor3 = (vl.Text == "Select...") and T.dim or T.text -- placeholder abu, pilihan putih
+                vl.TextColor3 = (vl.Text == "Select Option") and T.dim or T.text -- placeholder abu, pilihan putih
             end
             local function commit()
                 local v = getVal()
@@ -3026,7 +3252,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             end
             hit.MouseButton1Click:Connect(function()
                 ctx.drawer().open({
-                    title = title, options = opts, multi = multi, swatch = o.Swatch, isSel = isSel,
+                    title = title, options = opts, multi = multi, swatch = o.Swatch, isSel = isSel, anchor = fld,
                     pick = function(n)
                         if multi then chosen[n] = (not chosen[n]) and true or nil else single = n end
                         refresh()
@@ -4985,7 +5211,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
             resetWindow()
             local defs = {
                 {"UITheme", "Sphinx"}, {"AnimSpeed", 100}, {"AnimStyle", "Smooth"}, {"UIPill", true}, {"UIPillScale", 100}, {"UIBlur", false}, {"UIBlurSize", 18}, {"UINoAnim", false},
-                {"StartMode", "Open menu"}, {"NotifToasts", true}, {"NotifPos", "Bottom right"}, {"NotifDurPct", 100}, {"NotifLoad", true},
+                {"StartMode", "Open menu"}, {"NotifToasts", true}, {"NotifPos", "Top right"}, {"NotifDurPct", 100}, {"NotifLoad", true},
                 {"FpsOverlay", false}, {"OvExpanded", true}, {"OvScale", 90}, {"OvRate", "Normal"}, {"OvLock", false},
                 {"FpsCap", "Default"}, {"Render3D", false},
             }
@@ -5848,7 +6074,7 @@ local dragLogo = new("Frame", {Name = "LogoArea", Size = UDim2.new(0, SIDE_W - 1
         local n1 = nf:Accordion({Title = "Toasts", Icon = "bell", Column = 1})
         n1:Toggle({Title = "Show toasts", Desc = "Pop-ups at the corner of the screen", Flag = "NotifToasts", Default = true})
         n1:Dropdown({Title = "Toast position", Desc = "Where the pop-ups appear", Flag = "NotifPos",
-            Options = {"Bottom right", "Bottom left", "Top right", "Top left"}, Default = "Bottom right",
+            Options = {"Bottom right", "Bottom left", "Top right", "Top left"}, Default = "Top right",
             Callback = function(v) Toast.setPos(v) end})
         n1:Slider({Title = "Toast duration", Desc = "How long each toast stays", Flag = "NotifDurPct", Min = 50, Max = 200, Step = 10, Suffix = "%", Default = 100})
         n1:Toggle({Title = "Notify on load", Desc = "Toast when the script finishes loading", Flag = "NotifLoad", Default = true})
